@@ -562,6 +562,65 @@ export async function fetchInvoicesFromSheet(
   return rows;
 }
 
+// 「希望月の請求書シート」を取りに行き、失敗 or 存在しない場合は前月に
+// 遡ってデータを探す。月ごとの請求書シートがまだ作られていない時期
+// (例: 11月中に 12月請求のシートがまだ無い) でも /ads や /clients が
+// 空にならないようにするための保険。
+//
+// 返り値:
+//   - result: 実際にデータを取得できた月のフェッチ結果
+//   - actualMonth: データが見つかった月 (YYYY-MM)。希望月と違えば fallback 済み。
+//   - fellBackFrom: フォールバックが発生した場合、元の希望月。無ければ undefined。
+export async function fetchInvoicesWithFallback(
+  preferredMonth: string,
+  maxFallback: number = 3,
+): Promise<{
+  result: InvoicesFetchResult;
+  actualMonth: string;
+  fellBackFrom?: string;
+}> {
+  const months = buildMonthFallbackList(preferredMonth, maxFallback);
+  let primary: InvoicesFetchResult | null = null;
+  for (let i = 0; i < months.length; i++) {
+    const m = months[i];
+    const r = await fetchInvoicesFromSheetWithMeta(m);
+    if (i === 0) primary = r;
+    const hasRows = r.rows.length > 0;
+    const tabOk = r.sheetMatched !== false; // undefined は許容
+    // 希望月がヒットしていれば即返す。失敗 or 不一致 or 空なら次へ。
+    if (hasRows && tabOk && !r.failed) {
+      if (i === 0) {
+        return { result: r, actualMonth: m };
+      }
+      return { result: r, actualMonth: m, fellBackFrom: preferredMonth };
+    }
+  }
+  // 全月で取れなかった場合は希望月の結果 (空 or 失敗) をそのまま返す。
+  return {
+    result: primary ?? {
+      rows: [],
+      expectedSheets: strictSheetPatternsForMonth(preferredMonth),
+      sheetMatched: false,
+      failed: true,
+    },
+    actualMonth: preferredMonth,
+  };
+}
+
+// 希望月から始めて 1 ヶ月ずつ遡った月文字列の配列を作る。
+function buildMonthFallbackList(preferredMonth: string, n: number): string[] {
+  const list: string[] = [];
+  const [y, m] = preferredMonth.split("-").map((s) => parseInt(s, 10));
+  const d = new Date(y, m - 1, 1);
+  for (let i = 0; i < n; i++) {
+    list.push(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+    );
+    d.setMonth(d.getMonth() - 1);
+  }
+  return list;
+}
+
 // Sheet names that legitimately map to a specific month. Excludes generic
 // fallback names (like "請求管理") so we can tell when the GAS returned
 // the active sheet as a fallback for a month whose tab doesn't exist.

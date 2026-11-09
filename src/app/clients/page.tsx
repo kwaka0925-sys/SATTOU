@@ -1,5 +1,5 @@
 import {
-  fetchInvoicesFromSheetWithMeta,
+  fetchInvoicesWithFallback,
   currentBillingMonth,
   isBackendConfigured,
 } from "@/lib/sheets";
@@ -14,19 +14,23 @@ export default async function ClientsPage({
 }: {
   searchParams?: SearchParams;
 }) {
-  const month = searchParams?.month ?? currentBillingMonth();
-  const result = await fetchInvoicesFromSheetWithMeta(month);
+  const preferredMonth = searchParams?.month ?? currentBillingMonth();
+  // 12月分のシートがまだ無い月初は前月の請求書を表示するフォールバックを挟む。
+  const { result, actualMonth, fellBackFrom } = await fetchInvoicesWithFallback(
+    preferredMonth,
+  );
   const configured = isBackendConfigured("billing");
   return (
     <ClientsView
       rows={result.rows}
-      month={month}
+      month={actualMonth}
       configured={configured}
       isMock={false}
       sheetName={result.sheetName}
       expectedSheets={result.expectedSheets}
       sheetMatched={result.sheetMatched}
       failed={result.failed ?? false}
+      fellBackFrom={fellBackFrom}
     />
   );
 }

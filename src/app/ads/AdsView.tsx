@@ -37,6 +37,9 @@ type Props = {
   sheetMatched?: boolean;
   // 直近の GAS 呼び出しがタイムアウト等で失敗した場合 true。
   failed?: boolean;
+  // 希望月のシートが未作成/失敗で、前月以前にフォールバックした時、元の希望月。
+  // undefined なら希望月をそのまま使っている。
+  fellBackFrom?: string;
 };
 
 function monthLabel(month: string): string {
@@ -164,6 +167,7 @@ export default function AdsView({
   expectedSheets,
   sheetMatched,
   failed,
+  fellBackFrom,
 }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -451,17 +455,34 @@ export default function AdsView({
             を Vercel の環境変数に登録すると、シート列R〜V（広告費・下限額・運用代行税抜/税込）が反映されます。
           </div>
         )}
+        {configured && fellBackFrom && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs px-4 py-3">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <div className="font-medium">
+                  {monthLabel(fellBackFrom)}分のシートが見つからないため、{monthLabel(month)}分を表示しています。
+                </div>
+                <div className="text-[11px] text-amber-800 mt-0.5">
+                  スプレッドシートに{monthLabel(fellBackFrom)}のタブがまだ作成されていない可能性があります。作成後、ページを再読み込みしてください。
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {configured && failed && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-900 text-xs px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                {reloadingSheet
-                  ? "自動的に再取得しています..."
-                  : autoRetryCount === 0
-                  ? "シートからのデータ取得に失敗しました。まもなく自動的に再取得します。"
-                  : "自動再取得も失敗しました。もう一度お試しください。"}
-              </span>
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <div>
+                  {reloadingSheet
+                    ? "自動的に再取得しています..."
+                    : autoRetryCount === 0
+                    ? "シートからのデータ取得に失敗しました。まもなく自動的に再取得します。"
+                    : "自動再取得も失敗しました。GAS Web App の URL/トークン、またはシートの有無を確認してください。"}
+                </div>
+              </div>
             </div>
             <button
               type="button"
