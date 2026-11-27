@@ -766,6 +766,76 @@ export async function fetchDashboardTotals(
   }
 }
 
+
+// 指定年の 1月〜12月の請求書シートを横断スキャンし、年間総計を返す。
+// ダッシュボード最下部で「年間売上サマリー」を表示するために使う。
+// 12 ヶ月を並列に取る (fetchDashboardTotals 経由。各月は 60 秒キャッシュ済み)。
+export type YearlyTotals = {
+  year: number;
+  // 税込/税抜両方。各月の合計をそのまま積み上げたもの。
+  revenueIncTax: number;
+  revenueExTax: number;
+  operationFeeIncTax: number;
+  operationFeeExTax: number;
+  systemRevenueIncTax: number;
+  systemRevenueExTax: number;
+  // データが取れた月の数 (0〜12)。空の月は集計から除外されるので、
+  // 「何ヶ月分の合計か」を UI に表示するのに使う。
+  monthsFound: number;
+  // 月ごとの総売上 (税込)。棒グラフ等の拡張用に残しておく。
+  perMonth: Array<{ month: string; revenueIncTax: number; opFeeIncTax: number }>;
+};
+
+export async function fetchYearlyTotals(year: number): Promise<YearlyTotals> {
+  const months: string[] = [];
+  for (let m = 1; m <= 12; m++) {
+    months.push(`${year}-${String(m).padStart(2, "0")}`);
+  }
+  const results = await Promise.all(months.map((m) => fetchDashboardTotals(m)));
+
+  let revenueIncTax = 0;
+  let operationFeeIncTax = 0;
+  let operationFeeExTax = 0;
+  let monthsFound = 0;
+  const perMonth: YearlyTotals["perMonth"] = [];
+
+  results.forEach((r, i) => {
+    const month = months[i];
+    const rev = r.configured && !r.failed ? r.revenue : 0;
+    const opInc = r.configured && !r.failed ? r.operationFeeIncTax : 0;
+    const opEx = r.configured && !r.failed ? r.operationFeeExTax : 0;
+    if (r.configured && !r.failed && r.customerCount > 0) {
+      monthsFound++;
+      revenueIncTax += rev;
+      operationFeeIncTax += opInc;
+      operationFeeExTax += opEx;
+    }
+    perMonth.push({ month, revenueIncTax: rev, opFeeIncTax: opInc });
+  });
+
+  // 税抜きは税込みから 10% 割戻し。運用代行費は実データに税抜き列があれば
+  // それを優先、無ければ割戻し。
+  const revenueExTax = Math.round(revenueIncTax / 1.1);
+  const opFeeExFinal =
+    operationFeeExTax > 0
+      ? operationFeeExTax
+      : Math.round(operationFeeIncTax / 1.1);
+  const systemRevenueIncTax = Math.max(revenueIncTax - operationFeeIncTax, 0);
+  const systemRevenueExTax = Math.max(revenueExTax - opFeeExFinal, 0);
+
+  return {
+    year,
+    revenueIncTax,
+    revenueExTax,
+    operationFeeIncTax,
+    operationFeeExTax: opFeeExFinal,
+    systemRevenueIncTax,
+    systemRevenueExTax,
+    monthsFound,
+    perMonth,
+  };
+}
+
 // Build a subscriberId → salonName lookup by scanning the most recent N
 // billing months. The most recent month's mapping wins in case of drift.
 // Used by /store-additions and /new-registrations to auto-fill the brand

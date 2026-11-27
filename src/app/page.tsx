@@ -5,13 +5,18 @@ import {
   Megaphone,
   Landmark,
   FileText,
+  TrendingUp,
 } from "lucide-react";
 import TopBar from "@/components/TopBar";
 import StatCard from "@/components/StatCard";
 import MonthPicker from "@/components/MonthPicker";
 import ActivityTiles from "@/components/ActivityTiles";
 import { num, yen } from "@/lib/format";
-import { fetchDashboardTotals, currentBillingMonth } from "@/lib/sheets";
+import {
+  fetchDashboardTotals,
+  fetchYearlyTotals,
+  currentBillingMonth,
+} from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +59,11 @@ export default async function Page({
   searchParams?: SearchParams;
 }) {
   const month = searchParams?.month ?? currentBillingMonth();
-  const sheetTotals = await fetchDashboardTotals(month);
+  const year = parseInt(month.split("-")[0], 10);
+  const [sheetTotals, yearlyTotals] = await Promise.all([
+    fetchDashboardTotals(month),
+    fetchYearlyTotals(year),
+  ]);
   const hasData = sheetTotals.configured && sheetTotals.customerCount > 0;
 
   const revenueIncTax = sheetTotals.revenue;
@@ -199,6 +208,44 @@ export default async function Page({
                     : `全て振替済み`
                   : dataHint
               }
+            />
+          </div>
+        </section>
+
+        {/* Section: 年間売上サマリー (1月〜12月の累計) */}
+        <section className="space-y-3">
+          <SectionHeading
+            title={`年間売上サマリー ${year}年`}
+            subtitle={
+              yearlyTotals.monthsFound > 0
+                ? `1月〜12月の累計 (${yearlyTotals.monthsFound}/12 ヶ月分のデータ)`
+                : "請求書シート未接続 or データなし"
+            }
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <StatCard
+              size="md"
+              accent="primary"
+              label={`${year}年 総売上`}
+              value={yen(yearlyTotals.revenueIncTax)}
+              icon={<TrendingUp className="w-4 h-4" />}
+              hint={`税込 · ${yen(yearlyTotals.revenueExTax)} (税抜)`}
+            />
+            <StatCard
+              size="md"
+              accent="brand"
+              label={`${year}年 総システム売上`}
+              value={yen(yearlyTotals.systemRevenueIncTax)}
+              icon={<Coins className="w-4 h-4" />}
+              hint={`税込 · ${yen(yearlyTotals.systemRevenueExTax)} (税抜)`}
+            />
+            <StatCard
+              size="md"
+              accent="warning"
+              label={`${year}年 総広告運用代行費`}
+              value={yen(yearlyTotals.operationFeeIncTax)}
+              icon={<Megaphone className="w-4 h-4" />}
+              hint={`税込 · ${yen(yearlyTotals.operationFeeExTax)} (税抜)`}
             />
           </div>
         </section>
