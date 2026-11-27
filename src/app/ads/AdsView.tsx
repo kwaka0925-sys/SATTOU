@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { SheetInvoice } from "@/lib/sheets";
+import type { MetaTokenStatus } from "@/lib/meta-ads-token";
 import {
   applyOrderOverrides,
   useOrderOverrides,
@@ -40,6 +41,8 @@ type Props = {
   // 希望月のシートが未作成/失敗で、前月以前にフォールバックした時、元の希望月。
   // undefined なら希望月をそのまま使っている。
   fellBackFrom?: string;
+  // Meta アクセストークンの有効期限情報。残り日数・期限切れ警告を出すのに使う。
+  metaTokenStatus?: MetaTokenStatus;
 };
 
 function monthLabel(month: string): string {
@@ -168,6 +171,7 @@ export default function AdsView({
   sheetMatched,
   failed,
   fellBackFrom,
+  metaTokenStatus,
 }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -455,6 +459,7 @@ export default function AdsView({
             を Vercel の環境変数に登録すると、シート列R〜V（広告費・下限額・運用代行税抜/税込）が反映されます。
           </div>
         )}
+        <MetaTokenBanner status={metaTokenStatus} />
         {configured && fellBackFrom && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs px-4 py-3">
             <div className="flex items-start gap-2">
@@ -593,6 +598,7 @@ export default function AdsView({
                 {since.replace(/-/g, "/")} 〜 {until.replace(/-/g, "/")}
               </span>
             </div>
+            <MetaTokenChip status={metaTokenStatus} />
             <button
               type="button"
               onClick={() => handleSync()}
@@ -970,4 +976,103 @@ export default function AdsView({
       </div>
     </div>
   );
+}
+
+// Meta トークンの残り日数を小さいチップで表示するコンポーネント。
+// Meta同期バーに並べる想定。緊急度に応じて色を変える。
+function MetaTokenChip({ status }: { status?: MetaTokenStatus }) {
+  if (!status || status.state === "notConfigured") return null;
+  if (status.state === "unknown") return null;
+  if (status.state === "expired") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium rounded-md border border-rose-300 bg-rose-50 text-rose-700 px-2.5 py-1.5">
+        <AlertTriangle className="w-3 h-3" />
+        トークン期限切れ
+      </span>
+    );
+  }
+  // state === "valid"
+  if (status.neverExpires) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 px-2.5 py-1.5">
+        トークン: 無期限
+      </span>
+    );
+  }
+  const d = status.daysRemaining;
+  if (d === undefined) return null;
+  // 色分け: 14日超は緑、7〜14日は黄、7日以下は赤
+  const style =
+    d <= 7
+      ? "border-rose-300 bg-rose-50 text-rose-700"
+      : d <= 14
+      ? "border-amber-300 bg-amber-50 text-amber-800"
+      : "border-emerald-200 bg-emerald-50 text-emerald-700";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-xs font-medium rounded-md border px-2.5 py-1.5 ${style}`}
+      title="Meta アクセストークンの残り有効期限"
+    >
+      トークン: あと {d} 日
+    </span>
+  );
+}
+
+// 期限切れ or 10日未満のときにページ上部に出す警告バナー。
+// 深夜の再発行を避けるため、早めに気付かせる。
+function MetaTokenBanner({ status }: { status?: MetaTokenStatus }) {
+  if (!status) return null;
+  if (status.state === "expired") {
+    return (
+      <div className="rounded-lg border border-rose-300 bg-rose-50 text-rose-900 text-xs px-4 py-3">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="leading-relaxed">
+            <div className="font-semibold">
+              Meta アクセストークンが期限切れです
+            </div>
+            <div className="mt-0.5">
+              {status.expiredAtRaw
+                ? `失効時刻: ${status.expiredAtRaw}。`
+                : ""}
+              広告費の自動取得ができません。Meta Business Suite の
+              <strong> ⚙️設定 → ユーザー → システムユーザー → sattou-adssync → 「トークンを生成」</strong>
+              から新しいトークンを発行し、Vercel の環境変数
+              <code className="font-mono bg-white px-1 py-0.5 rounded border border-rose-200 ml-1">META_ADS_ACCESS_TOKEN</code>
+              を更新してください。
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (status.state === "valid" && !status.neverExpires) {
+    const d = status.daysRemaining;
+    if (d !== undefined && d <= 10) {
+      const color =
+        d <= 3
+          ? "border-rose-300 bg-rose-50 text-rose-900"
+          : "border-amber-300 bg-amber-50 text-amber-900";
+      return (
+        <div
+          className={`rounded-lg border text-xs px-4 py-3 ${color}`}
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="leading-relaxed">
+              <div className="font-semibold">
+                Meta トークンの有効期限まで残り {d} 日です
+              </div>
+              <div className="mt-0.5">
+                期限切れになると広告費の自動取得が停止します。業務時間内に Meta Business Suite でトークンを再発行し、Vercel の
+                <code className="font-mono bg-white px-1 py-0.5 rounded border border-current ml-1 opacity-90">META_ADS_ACCESS_TOKEN</code>
+                を更新しておいてください。
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+  }
+  return null;
 }
