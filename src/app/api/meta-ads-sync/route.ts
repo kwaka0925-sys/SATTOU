@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { fetchInvoicesFromSheet, currentMonth } from "@/lib/sheets";
 import {
   extractAdAccountIdFromUrl,
@@ -98,6 +99,18 @@ export async function GET(req: NextRequest) {
 
   const totalSpend = results.reduce((s, r) => s + r.spend, 0);
   const errorCount = results.filter((r) => r.error).length;
+
+  // 「Meta トークンが生きていた」が同期結果から分かる (全件が OAuth 期限切れ
+  // でなければ少なくともトークンは有効)。token-status のキャッシュを明示的に
+  // 無効化して、/ads の残日数チップが古い "期限切れ" を表示し続けないようにする。
+  const hasAnySuccess = results.some((r) => !r.error);
+  if (hasAnySuccess) {
+    try {
+      revalidateTag("meta-token-status");
+    } catch {
+      // revalidateTag はビルド時には使えないが、本番では問題ない。失敗は無視。
+    }
+  }
 
   return NextResponse.json({
     since,
